@@ -27,6 +27,11 @@ def load() -> dict:
             raise ValueError("top level is not an object")
         if not isinstance(data.get("completed"), list) or not isinstance(data.get("quizzes"), list):
             raise ValueError("bad structure")
+        if not all(isinstance(item, str) for item in data["completed"]):
+            raise ValueError("bad completed entry")
+        for quiz in data["quizzes"]:
+            if not isinstance(quiz, dict) or not {"topic", "score", "total"} <= quiz.keys():
+                raise ValueError("bad quiz entry")
         data.setdefault("version", 1)
         data.setdefault("current_topic", None)
         return data
@@ -112,9 +117,10 @@ def record_quiz(topic: str, score: int, total: int) -> str:
 
 def summary() -> str:
     data = load()
-    total = len(slugs())
+    known = slugs()
+    done = len(set(data["completed"]) & set(known))
     line = (
-        f"Completed {len(data['completed'])}/{total} lessons. "
+        f"Completed {done}/{len(known)} lessons. "
         f"Current: {data['current_topic'] or 'none'}."
     )
     if data["quizzes"]:

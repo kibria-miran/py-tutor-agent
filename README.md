@@ -10,7 +10,7 @@ hosted NVIDIA NIM model, so it runs on a small Linux machine with no GPU.
 ## Requirements
 
 - Linux or macOS (Windows is not supported)
-- Python 3.10+
+- Python 3.11+
 - An NVIDIA NIM API key from <https://build.nvidia.com>
 - About 4 GB RAM; all heavy inference happens on the hosted API
 
@@ -24,6 +24,7 @@ pip install -r requirements.txt
 
 cp .env.example .env
 # edit .env: set NVIDIA_API_KEY and MODEL_ID
+python connectivity_test.py   # optional: checks tool calling with your model
 python tutor.py
 ```
 
@@ -78,6 +79,7 @@ py-tutor-agent/
                        save_progress, get_progress, web_search
   progress.py          atomic progress.json + summary()
   lesson_parser.py     the only lesson/quiz parser
+  connectivity_test.py checks that a NIM model can call tools
   lessons/             01_...md to 11_...md
   templates/scaffold/  fixed starter tree used by scaffold_project
   prompts/system.md    tutor rules, read at startup
@@ -134,7 +136,8 @@ so the model does not decide scores.
 Important limits:
 
 - `run_python` is a subprocess with a timeout, not a real security sandbox.
-  Network access is not blocked in this MVP. Never run the tutor as root.
+  Network access is not blocked in this MVP, and the code can read any file
+  your user can read, including `.env`. Never run the tutor as root.
 - Never put API keys in prompts, lessons, or `sandbox/`.
 - The log never records the key or the full prompt.
 

@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,14 @@ def read_lesson(topic: str) -> str:
     return text
 
 
+def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill the child and every process it started."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 @tool
 def run_python(code: str) -> str:
     """Run Python source code in the sandbox folder and return stdout, stderr and the exit code.
@@ -67,7 +76,7 @@ def run_python(code: str) -> str:
     if len(code.splitlines()) > MAX_LINES:
         return "Code too long"
 
-    sandbox = Path(config.SANDBOX_DIR)
+    sandbox = Path(config.SANDBOX_DIR).resolve()
     sandbox.mkdir(parents=True, exist_ok=True)
 
     # The child may read files in the sandbox, but must not inherit API keys.
@@ -79,29 +88,39 @@ def run_python(code: str) -> str:
     try:
         tmp.write(code)
         tmp.close()
+        proc = subprocess.Popen(
+            [sys.executable, "-I", tmp.name],
+            cwd=sandbox,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
+        )
         try:
-            result = subprocess.run(
-                [sys.executable, "-I", tmp.name],
-                cwd=sandbox,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=config.RUN_TIMEOUT,
-            )
+            stdout, stderr = proc.communicate(timeout=config.RUN_TIMEOUT)
         except subprocess.TimeoutExpired:
+            _kill_group(proc)
+            proc.communicate()
             log.info(
                 "tool run_python timed out after %ss (%.0fms)",
                 config.RUN_TIMEOUT,
                 (time.perf_counter() - started) * 1000,
             )
             return f"Timed out after {config.RUN_TIMEOUT}s"
-        output = f"{result.stdout}{result.stderr}\nexit code: {result.returncode}"
+        finally:
+            _kill_group(proc)
+        footer = f"\nexit code: {proc.returncode}"
         log.info(
             "tool run_python exit=%s (%.0fms)",
-            result.returncode,
+            proc.returncode,
             (time.perf_counter() - started) * 1000,
         )
-        return output[:MAX_OUT]
+        # Truncate the program output, never the exit code line.
+        return (stdout + stderr)[: MAX_OUT - len(footer)] + footer
     finally:
         try:
             os.unlink(tmp.name)

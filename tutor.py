@@ -75,8 +75,13 @@ class TutorApp:
             except (EOFError, KeyboardInterrupt):
                 self._print("")
                 return
-            if not self.handle(line):
-                return
+            try:
+                if not self.handle(line):
+                    return
+            except KeyboardInterrupt:
+                # Ctrl+C during a command cancels it instead of crashing.
+                self.agent = None
+                self._print("\nCancelled.")
 
     def handle(self, line: str) -> bool:
         line = (line or "").strip()
@@ -250,13 +255,6 @@ class TutorApp:
         steps_before = len(getattr(getattr(agent, "memory", None), "steps", []) or [])
         try:
             answer = agent.run(task, reset=reset)
-        except AgentMaxStepsError:
-            log.warning("agent hit max_steps=%s", config.MAX_STEPS)
-            self._print(
-                f"Stopped after {config.MAX_STEPS} steps. "
-                "Try a narrower request, for example one lesson or one question."
-            )
-            return None
         except Exception as exc:
             log.exception("agent run failed")
             self._print(self._friendly_error(exc))
@@ -285,6 +283,14 @@ class TutorApp:
 
         text = str(answer).strip() if answer is not None else ""
         self._print(text if text else "(agent returned no answer)")
+        # smolagents does not raise at the step limit: it records the error on
+        # the last step and returns a forced answer.
+        if steps and isinstance(getattr(steps[-1], "error", None), AgentMaxStepsError):
+            log.warning("agent hit max_steps=%s", config.MAX_STEPS)
+            self._print(
+                f"Note: stopped at the {config.MAX_STEPS}-step limit, so this answer "
+                "may be incomplete. Try a narrower request."
+            )
         return answer
 
     def _log_usage(self, steps) -> None:
